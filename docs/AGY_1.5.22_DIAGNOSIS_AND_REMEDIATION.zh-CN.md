@@ -305,15 +305,15 @@ flowchart TD
 | 类别 | 处理项 | 改动位置 / Commit / 备份 | 当前状态 | 开关与回滚方式 |
 | :--- | :--- | :--- | :--- | :--- |
 | **A 类（上游）** | 提交 3 个新 Bug Issue + 1 个 FR + 3 条 Open Issue 补评 | `google-antigravity/antigravity-cli` `#2164`, `#2165`, `#2166`, `#2169`, `#2133`, `#1800`, `#1255` | **已提交并脱敏校验，上游待修复（全部 OPEN）** | 跟踪官方后续版本 Changelog |
-| **A 类（临时缓解）** | Fork `edynasty/agy-fast`：Fail-Closed `1.5.22` 版本锁 + 动态规则注入 + Node≥20 wrapper + 极简 Eager Schema（≤903 B） | `~/IdeaProjects/me/agy-fast` commits [`c34c69c`](https://github.com/edynasty/agy-fast/commit/c34c69c), [`cb28f2e`](https://github.com/edynasty/agy-fast/commit/cb28f2e)；软链 `~/.gemini/config/plugins/agy-fast` | **代码已修改并推送 + 离线/双模式/协议测试与严格校验通过；待新建/重启 `agy`/Paseo 会话验证 5/5 真实挂载**（`c34c69c` 的 `SessionStart` 与 `run_checks` 已在旧会话实测生效） | 停用：`agy plugin disable agy-fast`；切版本：`npm run pin:set <ver\|current>`；回滚极简 schema：`git revert cb28f2e && npm run build` |
+| **A 类（临时缓解）** | Fork `edynasty/agy-fast`：Fail-Closed `1.5.22` 版本锁 + 动态规则注入 + Node≥20 wrapper + 极简 Eager Schema（≤903 B） | `~/IdeaProjects/me/agy-fast` commits [`c34c69c`](https://github.com/edynasty/agy-fast/commit/c34c69c), [`cb28f2e`](https://github.com/edynasty/agy-fast/commit/cb28f2e)；软链 `~/.gemini/config/plugins/agy-fast` | **目标运行态已验证**（重启 Paseo 后 `agy-fast_fast` 5/5 全量 Eager 挂载 `3,230 B`，实测 `batch_search`/`apply_edits`/`run_checks` 均正常调用） | 停用：`agy plugin disable agy-fast`；切版本：`npm run pin:set <ver\|current>`；回滚极简 schema：`git revert cb28f2e && npm run build` |
 | **B 类（上游）** | 补评 2 条服务端 Open Issue | `google-antigravity/antigravity-cli` `#1720`, `#1882` | **已提交并脱敏校验，上游待修复（全部 OPEN）** | 跟踪 Google 后端与 AGY 更新 |
 | **B/D 类（网络）** | Clash Verge 开启出站 TCP KeepAlive (`15s/15s`) + TUN 改 `mixed` + `Fallback` 周期 `60s→15s` + `timeout: 3000` | `~/Library/Application Support/io.github.clash-verge-rev.clash-verge-rev/{config.yaml,profiles/Merge.yaml,profiles/<SUBSCRIPTION_MERGE>.yaml}`；均有 `.bak_20261203_agy_net` 备份 | **配置已改 + YAML 校验通过 + 目标运行态已验证**（实时 Mihomo Socket 确认 `keep-alive-idle: 15`, `keep-alive-interval: 15`, `tun.stack: Mixed`） | 用对应 `.bak_20261203_agy_net` 覆盖原文件并在 Clash Verge 点击「重载配置」 |
 | **C 类（上游）** | 补评 `antigravity-accounts` 配额轮询优化 | `Kel077/paseo-antigravity-console#23` | **已提交并脱敏校验，上游待修复（OPEN）** | 跟踪插件新版发布 |
-| **C 类（本机配置）** | Paseo 关闭 `idleRuntimeCleanup`、关闭 `browserTools`（-12.6 KB / 23 工具）、禁用未用 Provider 与 2 个废弃 `devin-*` 插件、给 `antigravity` 屏蔽 11 个 `progress_*` 工具（-10.3 KB） | `~/.paseo/config.json`（备份 `~/.paseo/config.json.bak_20261203_c_fix`） | **配置已修改 + 严格 JSON 校验通过；待重启 Paseo 生效**（生效后总计释放 22.9 KB Eager 预算，救回 Paseo 被 `#1530` 裁掉的 8 个核心工具） | 还原 `~/.paseo/config.json.bak_20261203_c_fix` 并重启 Paseo |
-| **C 类（本机插件）** | `antigravity-accounts` 配额探针降频串行化：`backgroundRefresh: "all"→"active"`、`REFRESH_CONCURRENCY: 3→1`、`quotaTimer: 3m→10m`、`usage.ts TTL: 60s→300s` | `~/.paseo/plugin-data/antigravity-accounts/accounts.json`（备份 `.bak_20261203_c_fix`）及插件 `index.server.ts` / `server/accounts.ts` / `server/usage.ts` | **代码与配置已修改 + TS 语法/JSON 校验通过；待重载 `Antigravity Console` 插件或重启 Paseo 生效** | 插件目录执行 `git checkout -- index.server.ts server/accounts.ts server/usage.ts` 并还原 `accounts.json.bak_20261203_c_fix` |
+| **C 类（本机配置）** | Paseo 配置 `agents.idleRuntimeCleanup: false`、关闭 `daemon.browserTools`（-12.6 KB / 23 工具）、禁用未用 Provider 与 2 个废弃 `devin-*` 插件、给 `antigravity` 屏蔽 11 个 `progress_*` 工具（-10.3 KB），并安全归档 18 个旧 Workspace（32 → 14） | `~/.paseo/config.json`（备份 `~/.paseo/config.json.bak_20261203_c_fix`） | **目标运行态已验证**（重启 Paseo + `paseo reload` 后 `status` 250ms 返回、0 ERROR、Paseo 43/43 核心工具含 `create_agent`/`create_workspace`/`send_agent_prompt` 全部救回，总 Eager `27,822 B` 0 丢弃） | 还原 `~/.paseo/config.json.bak_20261203_c_fix` 并执行 `paseo daemon restart` |
+| **C 类（本机插件）** | `antigravity-accounts` 配额探针降频串行化：`backgroundRefresh: "all"→"active"`、`REFRESH_CONCURRENCY: 3→1`、`quotaTimer: 3m→10m`、`usage.ts TTL: 60s→300s` | `~/.paseo/plugin-data/antigravity-accounts/accounts.json`（备份 `.bak_20261203_c_fix`）及插件 `index.server.ts` / `server/accounts.ts` / `server/usage.ts` | **目标运行态已验证**（重启 Paseo 后新 worker 0 插件 RPC 超时、0 ERROR，待 3–7 天复测 `dbx` 退出码 1 降幅） | 插件目录执行 `git checkout -- index.server.ts server/accounts.ts server/usage.ts` 并还原 `accounts.json.bak_20261203_c_fix` |
 | **D1（本机）** | `github` MCP 动态 token wrapper 修复 401 | 新建 `~/.gemini/config/bin/github-mcp-wrapper.sh` (`0700`)；改 `~/.gemini/config/mcp_config.json` | **目标运行态已验证**（极简 PATH 实测通过 + 当前真实 `agy 1.5.22` 会话调用 `github:get_me` 成功返回用户，0 次 401） | 恢复 `mcp_config.json` 中 `github.command` 为 `/opt/homebrew/bin/github-mcp-server` 并删 wrapper 脚本 |
 | **D2（本机）** | `openviking-memory` 固定 Node 24 绝对路径 + 12s 硬截止预算保护 + `timeout: 15` | `~/.gemini/config/plugins/openviking-memory/{hooks.json,mcp_config.json,scripts/agy-hook.mjs}` | **离线实测已通过**（`node --check` 通过，极简 PATH 下 `pre-invocation` `1.39s` `rc=0`、`stop` `rc=0`、`mcp-proxy` 握手成功；待持续观察 7 天 `SIGKILL` 归零） | 在插件目录恢复原文件或重新安装官方插件 |
-| **D4（本机）** | 清理 `settings.json` 废弃 `"unsandboxed(*)"` | `~/.gemini/antigravity-cli/settings.json` 与次账号 profile 的 `settings.json` | **配置已修改 + JSON 校验通过**（主目录已验证无 `unsandboxed`；**注意**：当前受保护 profile 目录未触碰，需人工通过 `/permissions` 核对） | 如需恢复可手动在 `permissions.allow` 写回（不建议，新版已废弃） |
+| **D4（本机）** | 清理 `settings.json` `"unsandboxed(*)"`、清空 `hooks.json` `orca-status`、无损拆分超 24KB 项目 `AGENTS.md`（39,961 B → 17,587 B）、清理 >60 天旧会话（296 个，释放 195.7 MB） | `~/.gemini/antigravity-cli/settings.json`、`~/.gemini/config/hooks.json`（备份 `.bak_20261203`）、`<LARGE_PROJECT>/{AGENTS.md,docs/rules/*.md}`（备份 `archives/AGENTS.md.bak_20261203`） | **目标运行态已验证**（`hooks.json={}` 校验通过；`AGENTS.md` 0 行丢失且低于 24 KB 上限 6,413 B；`agy conversations clean` 已回收 195.7 MB；仅受保护 profile 的 `/permissions` 需人工核对） | 分别用对应 `.bak_20261203` 备份文件覆盖还原 |
 
 ---
 
@@ -358,8 +358,13 @@ flowchart TD
 - **为什么放弃「空 `.gemini/config` 隔离探针」方案（实测否决，避免踩坑）**：在真实 profile 上实测用空 `.gemini/config` 跑 `agy -p /usage --output-format json` 仍耗时 **`6.39s`**（证明 ~6s 主因在 AGY 自身云端初始化而非 MCP 启动），且共享 `antigravity-cli` 时会触发 `plugin_data.go:53` 自动删除“未安装插件”的数据目录，存在破坏插件数据风险，故果断放弃。
 - **落地的零风险根因调优**：
   - `antigravity-accounts` 4 处降频与串行化：`accounts.json` 将 `"backgroundRefresh"` 由 `"all"` 改为官方内置值 `"active"`（停掉每 15 分钟全账号 `sweepTimer` 扫描，与当前 `fallback.enabled: false` 匹配）；`server/accounts.ts` 将 `REFRESH_CONCURRENCY` 由 `3` 改为 `1`（彻底消灭多账号同毫秒并发探针撞 `.json.tmp`）；`index.server.ts` 将 `quotaTimer` 由 `3m` 调为 `10m`；`server/usage.ts` 将 `quotaFor` TTL 由 `60s` 调为 `300s`。预计减少后台 `agy -p /usage` 探针约 **85%–90%**。
-  - `~/.paseo/config.json` 瘦身与防回收：`daemon.idleRuntimeCleanup: false`（关闭 1 小时空闲强杀，消除 104 次 `session/load` 掉缓存，配套需人工及时归档旧 Workspace）；`daemon.browserTools.enabled: false`（释放 23 个 `browser_*` 工具 `12,584 B`）；关闭 2 个已停用 `devin` 的残留插件（`devin-usage-source`、`devin-provider`）；在 `agents.providers.antigravity.paseoTools.disabledTools` 屏蔽 11 个 `progress_*` 工具（释放 `10,321 B` 并消除 130+ 次 Sonar L2 审查，同时保留 `progress` 插件给其他 provider）。
-  - **20k Eager 预算算账**：`browserTools`（`-12,584 B`）+ `antigravity` `progress_*`（`-10,321 B`）+ `agy-fast` 极简 Schema（`-2,021 B`）合计释放 **`24,926 B`**，总 Eager 体积从 `52,723 B` 降至 **`27,797 B`**（低于实测 `35,271 B` 上限 **`7.4 KB`**），重启后 `agy-fast` 5/5 工具与 Paseo 核心工具（`create_agent`/`send_agent_prompt`/`create_workspace` 等）可全部无裁切挂载。
+  - `~/.paseo/config.json` 瘦身与防回收：**`agents.idleRuntimeCleanup: false`**（注意：Paseo `0.18.2` 严格 Schema `paseo.config.v1.json` 规定 `idleRuntimeCleanup` 位于 `agents` 下而非 `daemon` 下；初版曾误置于 `daemon` 导致重启校验报错 `Unrecognized key`，已修正至 `agents` 并经重启与 `paseo reload` 验证生效）；`daemon.browserTools.enabled: false`（释放 23 个 `browser_*` 工具 `12,584 B`）；关闭 2 个已停用 `devin` 的残留插件（`devin-usage-source`、`devin-provider`）；在 `agents.providers.antigravity.paseoTools.disabledTools` 屏蔽 11 个 `progress_*` 工具（释放 `10,321 B` 并消除 130+ 次 Sonar L2 审查，同时保留 `progress` 插件给其他 provider）；另安全归档 18 个已结束的非运行旧 Workspace（32 → 14，不触碰运行中 Agent 或本地代码目录）。
+  - **重启后 20k Eager 预算实时验收**：`agy-fast_fast` 5/5 工具全部 Eager 存活（`3,230 B`，最大 `903 B`）且 `batch_search`/`apply_edits`/`run_checks` 均实测调用通过；`paseo` 43/43 工具全部存活（`24,592 B`，`0` 个 `browser_*`、`0` 个 `progress_*`，原先被裁掉的 `create_agent`/`send_agent_prompt`/`create_workspace`/`update_workspace` 全部恢复），总 Eager 体积从 `52,723 B`（丢 10 个）降至 **`27,822 B`（0 丢弃）**；`paseo daemon status` 从 `1500ms` 超时恢复为 **`250ms`**，新 worker 0 ERROR / 0 插件 RPC 超时。
+
+#### 6. 本机脏配置、超长规则与历史存储清理
+- **`~/.gemini/config/hooks.json`**：备份至 `hooks.json.bak_20261203`，置空为 `{}` 移除 `orca-status`，消除每次工具前后 `/bin/sh` fork 并规避 `#2136` 空 stdout 风险。
+- **超 24 KB 项目 `AGENTS.md` 无损拆分**：备份原文件（`39,961 B` / 231 行）至 `archives/AGENTS.md.bak_20261203`，将三大长篇专题政策原样搬迁至 `docs/rules/{benchmark-policy.md,review-and-subagent-policy.md,release-and-backlog-policy.md}`，根 `AGENTS.md` 保留全部通用规范与三大专题硬红线摘要及必读路径，体积降至 **`17,587 B`**（低于 24 KB 上限 `6,413 B`），逐行校验 **0 行丢失**。
+- **历史会话清理**：执行 `agy conversations clean --older-than 60d --keep-recent 100 --yes`，清理 296 个 >60 天旧会话，释放 **`195.7 MB`**（保留最近 100 个会话不动）。
 
 ---
 
@@ -382,17 +387,14 @@ flowchart TD
 
 ## 5. 后续待办、升级 SOP 与复测分析方案
 
-### 5.1 尚未执行的可选清理/排查清单（未擅自改动）
+### 5.1 剩余人工核对与长期跟踪清单
 
 | 优先级 | 待办项 | 预期收益 | 执行说明 |
 | :---: | :--- | :--- | :--- |
-| **P0** | 空闲时重启 Paseo（并新开 `agy` 会话）使 C 类调优与 `agy-fast` `cb28f2e` 同步进入运行态 | 一次性激活 `agy-fast` 5/5 挂载、Paseo 核心工具救回、5 分钟/10 分钟串行配额探针、与关闭空闲回收 | 重启后验证 `<mcp_servers>` 中 `agy-fast_fast` 露出 5/5 且 `paseo` 露出 `create_agent`/`create_workspace`、`paseo daemon status` 不再超时 |
-| **P1** | 人工归档积压的 32 个旧 Workspace（尤其是 `/tmp` 旧排查会话与不活跃内网仓库） | 配合 `idleRuntimeCleanup: false` 控内存，并大幅降低 `fetch_agent_timeline` / `provider_subagents` 慢请求与 17 次内网 `git fetch` 报错 | 在 Paseo 左侧栏按需归档（归档不删本地代码目录） |
-| **P1** | 核对当前受保护 profile 的 `/permissions` | 清除可能残留的 `"unsandboxed(*)"` 告警 | 在对应 profile 会话执行 `/permissions` 检查 |
-| **P2** | 精简超 `24,000 B` 的项目 `AGENTS.md`（当前 39,961 B，末尾 40% 被截断） | 避免关键规范静默丢失，消除 52 次截断告警 | 拆分详细规范到按需读取的子文档 |
-| **P2** | 评估清理全局 `~/.gemini/config/hooks.json` 中 `orca-status` | 省掉每次工具前后 `/bin/sh` fork，规避 `#2136` 空 stdout 拒绝风险 | 若已不在 Orca 终端内使用 `agy`，可备份后移除 |
-| **P2** | 评估 OpenViking `PreInvocation` 预算进一步缩至 `1500–2000ms`（或按需调 MCP） | 将每轮用户提问 p90 延迟从 8s 压至 ≤2s，并降低新轮注入掉缓存率 | 视后续一周体感再决定是否下调 `agy-hook.mjs` 中的 `6000` |
-| **P3** | 精简不常用插件与历史会话存储 | 降低每轮 tools 定义体积与本地扫描负载（当前 1.44 GiB / 296 个 >60 天会话） | 按需禁用 `gdocs`/`gdrive`/`gsheets`/`gslides`；定期运行 `agy conversations clean`；跟踪 Paseo `v0.19.0` 正式版 |
+| **P1** | 在当前受保护 profile 会话中执行 `/permissions` 核对 | 清除该 profile 可能残留的 `"unsandboxed(*)"` 告警 | 受安全边界限制未自动改写该目录，人工删一条即可 |
+| **P2** | 稳定运行 3–7 天后按 5.3 节复测 Before vs After | 量化核验 `EOF`、Sonar L2/L3、`dbx` 退出码 1 与 Paseo 慢请求降幅 | 运行下方只读复核脚本对比优化前基线 |
+| **P2** | 评估是否进一步压缩 OpenViking `PreInvocation` `6000ms` 预算 | 若偶发慢召回仍影响首响体感，可下调至 `1500–2000ms` | 先观察 3–7 天体感再决定 |
+| **P3** | 跟踪上游修复发版与 Paseo `v0.19.0` 正式版 | 彻底根治 A/B 类底层问题与 Paseo ACP 慢请求 | 跟踪 4.3 节 10 项 Open Issues 与 `getpaseo/paseo` 发版；可按需禁用不常用插件（如 `gdocs`/`gdrive`/`gsheets`/`gslides`） |
 
 ### 5.2 `agy` 版本升级 SOP（当 `agy` 升至 `1.5.23+` 时）
 
