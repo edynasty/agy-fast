@@ -4,7 +4,8 @@
       "command": "/bin/sh",
       "args": [
         "${PLUGIN_ROOT}/scripts/run-node20.sh",
-        "${PLUGIN_ROOT}/dist/mcp-server.mjs"
+        "${PLUGIN_ROOT}/dist/mcp-server.mjs",
+        "--schema-compat=minimal"
       ],
       "tools": {
         "batch_search": {

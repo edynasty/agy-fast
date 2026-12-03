@@ -104,3 +104,58 @@ test("createAgyFastServer in dormant mode completes initialize and exposes 0 too
   assert.equal(responses[1]!.id, 2);
   assert.deepEqual(responses[1]!.result?.tools, []);
 });
+
+test("minimal schema compat keeps all 5 eager tools <= 950B for ACP 20k-token budget headroom", async () => {
+  const mcpCfg = JSON.parse(
+    fs.readFileSync(path.resolve(process.cwd(), "mcp_config.json"), "utf8"),
+  ) as { mcpServers: { fast: { args: string[] } } };
+  assert.ok(
+    mcpCfg.mcpServers.fast.args.includes("--schema-compat=minimal"),
+    "mcp_config.json must pass --schema-compat=minimal",
+  );
+
+  const server = createAgyFastServer({ schemaCompat: "minimal" });
+  const input = new PassThrough();
+  const output = new PassThrough();
+  const chunks: string[] = [];
+  output.on("data", (chunk: Buffer) => chunks.push(chunk.toString("utf8")));
+
+  const done = new Promise<void>((resolve) => {
+    server.listen(input, output, resolve);
+  });
+
+  input.write(
+    `${JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: {
+        protocolVersion: "2024-11-05",
+        capabilities: {},
+        clientInfo: { name: "antigravity-cli", version: "1.5.22" },
+      },
+    })}\n`,
+  );
+  input.write(
+    `${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} })}\n`,
+  );
+  input.end();
+  await done;
+
+  const responses = chunks
+    .join("")
+    .trim()
+    .split("\n")
+    .filter(Boolean)
+    .map((l) => JSON.parse(l) as { id: number; result?: { tools?: Array<{ name: string; description: string; inputSchema: unknown }> } });
+  const tools = responses.find((r) => r.id === 2)?.result?.tools ?? [];
+  assert.equal(tools.length, 5);
+  for (const t of tools) {
+    const cachedShape = { name: t.name, description: t.description, parameters: t.inputSchema };
+    const bytes = Buffer.byteLength(JSON.stringify(cachedShape), "utf8");
+    assert.ok(
+      bytes <= 950,
+      `tool ${t.name} minimal cached schema is ${bytes}B, exceeding 950B safety cap`,
+    );
+  }
+});
