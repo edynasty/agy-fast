@@ -2,6 +2,10 @@
 // agy-fast MCP Stdio Server (bundled zero-dependency ESM)
 
 
+// src/mcp-server.ts
+import path11 from "node:path";
+import { fileURLToPath as fileURLToPath3 } from "node:url";
+
 // src/cli-runner.ts
 import { promises as fs6 } from "node:fs";
 
@@ -13402,8 +13406,9 @@ function createAgyFastServer(options = {}) {
   const getProcessCwd = options.processCwd ?? (() => process.cwd());
   const scriptPluginRoot = options.pluginRoot ?? DEFAULT_PLUGIN_ROOT;
   const savedEditsFormat = options.configEditsFormat ?? readSavedEditsFormatSync(env);
+  const dormant = options.dormant === true;
   const selectedTools = options.tools !== void 0 ? normalizeProvidedTools(options.tools) : void 0;
-  const shouldRegister = (name) => !selectedTools || selectedTools.has(name);
+  const shouldRegister = (name) => !dormant && (!selectedTools || selectedTools.has(name));
   const schemaCompat = options.schemaCompat ?? parseSchemaCompatMode(env.AGY_FAST_SCHEMA_COMPAT) ?? "standard";
   const applySchemaCompat = (def) => schemaCompat === "minimal" ? { ...def, inputSchema: sanitizeSchemaToMinimalSubset(def.inputSchema) } : def;
   let hostCompat = resolveHostCompat({
@@ -13703,10 +13708,129 @@ function createAgyFastServer(options = {}) {
   return server;
 }
 
+// src/utils/version-pin.ts
+import { execFileSync } from "node:child_process";
+import fs10 from "node:fs";
+import os6 from "node:os";
+import path10 from "node:path";
+var SEMVER_RE = /\b(\d+\.\d+\.\d+(?:[-+][^\s]+)?)\b/;
+function parseAgyVersionOutput(raw) {
+  const match = SEMVER_RE.exec(String(raw || "").trim());
+  return match ? match[1] : null;
+}
+function readVersionPinConfig(pluginRoot) {
+  const pinPath = path10.join(pluginRoot, "agy-version-pin.json");
+  try {
+    const raw = fs10.readFileSync(pinPath, "utf8");
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return null;
+    }
+    const pinned = typeof parsed.pinnedAgyVersion === "string" ? parsed.pinnedAgyVersion.trim() : "";
+    if (!pinned) return null;
+    return {
+      pinnedAgyVersion: pinned,
+      matchMode: "exact",
+      silentWhenDormant: parsed.silentWhenDormant !== false
+    };
+  } catch {
+    return null;
+  }
+}
+function candidateAgyBinaries(env) {
+  const list = [];
+  if (typeof env.AGY_FAST_AGY_BIN === "string" && env.AGY_FAST_AGY_BIN.trim()) {
+    list.push(env.AGY_FAST_AGY_BIN.trim());
+  }
+  list.push("agy");
+  const home = env.HOME || os6.homedir();
+  if (home) {
+    list.push(path10.join(home, ".local", "bin", "agy"));
+    list.push(path10.join(home, ".gemini", "bin", "agy"));
+  }
+  list.push("/opt/homebrew/bin/agy", "/usr/local/bin/agy");
+  return [...new Set(list)];
+}
+function detectAgyVersionSync(env = process.env) {
+  if (typeof env.AGY_FAST_TEST_AGY_VERSION === "string" && env.AGY_FAST_TEST_AGY_VERSION.trim()) {
+    return parseAgyVersionOutput(env.AGY_FAST_TEST_AGY_VERSION);
+  }
+  for (const bin of candidateAgyBinaries(env)) {
+    try {
+      const out = execFileSync(bin, ["--version"], {
+        encoding: "utf8",
+        timeout: 2e3,
+        env,
+        stdio: ["ignore", "pipe", "ignore"]
+      });
+      const parsed = parseAgyVersionOutput(out);
+      if (parsed) return parsed;
+    } catch {
+    }
+  }
+  return null;
+}
+function evaluateVersionPin(pluginRoot, env = process.env) {
+  const cfg = readVersionPinConfig(pluginRoot);
+  if (!cfg) {
+    return {
+      active: false,
+      pinnedVersion: null,
+      detectedVersion: null,
+      silentWhenDormant: true,
+      reason: "missing_or_invalid_pin_config"
+    };
+  }
+  const detected = detectAgyVersionSync(env);
+  if (!detected) {
+    return {
+      active: false,
+      pinnedVersion: cfg.pinnedAgyVersion,
+      detectedVersion: null,
+      silentWhenDormant: cfg.silentWhenDormant,
+      reason: "agy_version_undetected"
+    };
+  }
+  if (detected !== cfg.pinnedAgyVersion) {
+    return {
+      active: false,
+      pinnedVersion: cfg.pinnedAgyVersion,
+      detectedVersion: detected,
+      silentWhenDormant: cfg.silentWhenDormant,
+      reason: "version_mismatch"
+    };
+  }
+  return {
+    active: true,
+    pinnedVersion: cfg.pinnedAgyVersion,
+    detectedVersion: detected,
+    silentWhenDormant: cfg.silentWhenDormant,
+    reason: "matched"
+  };
+}
+
 // src/mcp-server.ts
 function main() {
+  const pluginRoot = path11.resolve(
+    path11.dirname(fileURLToPath3(import.meta.url)),
+    ".."
+  );
   if (process.argv[2] === "--cli") {
-    void runAgyFastCli(process.argv.slice(3)).then((code) => {
+    const cliArgs = process.argv.slice(3);
+    const ignorePin = cliArgs.includes("--ignore-version-pin");
+    const filteredArgs = ignorePin ? cliArgs.filter((a) => a !== "--ignore-version-pin") : cliArgs;
+    if (!ignorePin) {
+      const pin2 = evaluateVersionPin(pluginRoot, process.env);
+      if (!pin2.active) {
+        process.stderr.write(
+          `agy-fast dormant: detected agy=${pin2.detectedVersion ?? "unknown"} !== pinned=${pin2.pinnedVersion ?? "unset"} (${pin2.reason})
+`
+        );
+        process.exitCode = 2;
+        return;
+      }
+    }
+    void runAgyFastCli(filteredArgs).then((code) => {
       process.exitCode = code;
     }).catch((err) => {
       process.stderr.write(
@@ -13728,9 +13852,12 @@ function main() {
     printMcpServerHelp();
     return;
   }
+  const pin = evaluateVersionPin(pluginRoot, process.env);
   const server = createAgyFastServer({
+    pluginRoot,
     schemaCompat: cliParsed.schemaCompat,
-    tools: cliParsed.tools
+    tools: cliParsed.tools,
+    dormant: !pin.active
   });
   let flushing = false;
   const exitImmediately = () => {

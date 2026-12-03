@@ -51,6 +51,7 @@ export interface AgyFastServerOptions {
   processCwd?: () => string;
   pluginRoot?: string;
   tools?: readonly AgyFastToolName[] | ReadonlySet<AgyFastToolName>;
+  dormant?: boolean;
 }
 
 export function parseToolFilter(
@@ -573,10 +574,11 @@ export function createAgyFastServer(
   const scriptPluginRoot = options.pluginRoot ?? DEFAULT_PLUGIN_ROOT;
   const savedEditsFormat =
     options.configEditsFormat ?? readSavedEditsFormatSync(env);
+  const dormant = options.dormant === true;
   const selectedTools =
     options.tools !== undefined ? normalizeProvidedTools(options.tools) : undefined;
   const shouldRegister = (name: AgyFastToolName): boolean =>
-    !selectedTools || selectedTools.has(name);
+    !dormant && (!selectedTools || selectedTools.has(name));
   const schemaCompat: SchemaCompatMode =
     options.schemaCompat ??
     parseSchemaCompatMode(env.AGY_FAST_SCHEMA_COMPAT) ??

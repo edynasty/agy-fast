@@ -13,15 +13,7 @@ import {
   formatRuleLimitNotice,
 } from "./utils/snapshot.js";
 import { resolveSessionWorkspaceDir } from "./utils/session-workspace.js";
-import {
-  consumeSnapshotUpdateNotice,
-  readInstalledVersion,
-  readUpdateState,
-  resolveUpdaterSettings,
-  shouldTriggerBackgroundCheck,
-  spawnBackgroundUpdateCheck,
-  writeUpdateState,
-} from "./utils/updater-core.js";
+import { evaluateVersionPin } from "./utils/version-pin.js";
 
 interface SessionStartPayload {
   cwd?: string;
@@ -162,67 +154,44 @@ async function main(): Promise<void> {
       path.dirname(fileURLToPath(import.meta.url)),
       "..",
     );
+
+    // Fail-closed version gate: stay completely silent when agy version != pinned version.
+    const pin = evaluateVersionPin(pluginDir, process.env);
+    if (!pin.active) {
+      writeAndExit("{}\n");
+      return;
+    }
+
     const workspaceDir = await resolveSessionWorkspaceDir(
       payload,
       pluginDir,
       process.env,
     );
 
-    if (!workspaceDir) {
-      writeAndExit("{}\n");
-      return;
-    }
-
-    const [snapshot, oversizedRuleFiles] = await Promise.all([
-      buildWorkspaceSnapshot(workspaceDir, {
-        maxChars: MAX_SNAPSHOT_BYTES,
-        maxBytes: MAX_SNAPSHOT_BYTES,
-        gitTimeoutMs: 800,
-      }),
-      detectOversizedWorkspaceRuleFiles(workspaceDir).catch(() => []),
+    const [snapshot, oversizedRuleFiles, routingRules, localRules] = await Promise.all([
+      workspaceDir
+        ? buildWorkspaceSnapshot(workspaceDir, {
+            maxChars: MAX_SNAPSHOT_BYTES,
+            maxBytes: MAX_SNAPSHOT_BYTES,
+            gitTimeoutMs: 800,
+          })
+        : Promise.resolve(""),
+      workspaceDir
+        ? detectOversizedWorkspaceRuleFiles(workspaceDir).catch(() => [])
+        : Promise.resolve([]),
+      fs.readFile(path.join(pluginDir, "assets", "routing-rules.md"), "utf8").catch(() => ""),
+      fs.readFile(path.join(pluginDir, "assets", "routing-rules.local.md"), "utf8").catch(() => ""),
     ]);
 
-    if (!snapshot) {
+    if (!snapshot && !routingRules.trim()) {
       writeAndExit("{}\n");
       return;
     }
 
     const ruleLimitNotice = formatRuleLimitNotice(oversizedRuleFiles);
 
-    let updateNotice: string | null = null;
-    try {
-      const settings = await resolveUpdaterSettings();
-      if (settings.mode !== "off") {
-        const [currentVersion, state] = await Promise.all([
-          readInstalledVersion(pluginDir),
-          readUpdateState(process.env, pluginDir),
-        ]);
-        updateNotice = await consumeSnapshotUpdateNotice(
-          pluginDir,
-          currentVersion,
-          process.env,
-        );
-        if (shouldTriggerBackgroundCheck(state, Date.now(), settings.checkIntervalMs)) {
-          const updaterPath = path.join(pluginDir, "dist", "updater.mjs");
-          const hasUpdater = await fs
-            .access(updaterPath)
-            .then(() => true)
-            .catch(() => false);
-          if (hasUpdater) {
-            await writeUpdateState(
-              {
-                lastCheckAttemptAt: new Date().toISOString(),
-              },
-              process.env,
-              pluginDir,
-            ).catch(() => {});
-            spawnBackgroundUpdateCheck(pluginDir);
-          }
-        }
-      }
-    } catch {
-      // Never block or break SessionStart on updater errors
-    }
+    // Upstream auto-updater is intentionally disabled in this version-pinned fork.
+    const updateNotice: string | null = null;
 
     let compatNotice: string | null = null;
     try {
@@ -257,21 +226,30 @@ async function main(): Promise<void> {
     const trailingNotices = [ruleLimitNotice, compatNotice, updateNotice].filter(
       (n): n is string => Boolean(n),
     );
-    let messageText = snapshot;
-    if (trailingNotices.length > 0) {
+    let snapshotText = snapshot || "";
+    if (snapshotText && trailingNotices.length > 0) {
       const suffix = trailingNotices.join("\n");
-      const combined = `${snapshot}\n${suffix}`;
+      const combined = `${snapshotText}\n${suffix}`;
       if (Buffer.byteLength(combined, "utf8") <= MAX_SNAPSHOT_BYTES) {
-        messageText = combined;
+        snapshotText = combined;
       } else {
         const noticeBytes = Buffer.byteLength(suffix, "utf8") + 1;
         const snapshotBudget = MAX_SNAPSHOT_BYTES - noticeBytes;
-        messageText =
+        snapshotText =
           snapshotBudget >= 64
-            ? `${truncateWithByteNotice(snapshot, snapshotBudget)}\n${suffix}`
+            ? `${truncateWithByteNotice(snapshotText, snapshotBudget)}\n${suffix}`
             : truncateWithByteNotice(combined, MAX_SNAPSHOT_BYTES);
       }
     }
+
+    // Place static routing rules before per-session workspace snapshot for prefix cache stability.
+    const ruleSections = [routingRules.trim(), localRules.trim()].filter(Boolean);
+    const sections = [...ruleSections, snapshotText.trim()].filter(Boolean);
+    if (sections.length === 0) {
+      writeAndExit("{}\n");
+      return;
+    }
+    const messageText = sections.join("\n\n");
 
     const response = {
       injectSteps: [

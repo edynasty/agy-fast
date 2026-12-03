@@ -1,9 +1,12 @@
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { runAgyFastCli } from "./cli-runner.js";
 import {
   createAgyFastServer,
   parseMcpServerCliArgs,
   printMcpServerHelp,
 } from "./mcp-server-core.js";
+import { evaluateVersionPin } from "./utils/version-pin.js";
 
 export {
   ALL_MCP_TOOLS,
@@ -20,8 +23,28 @@ export {
 } from "./mcp-server-core.js";
 
 function main(): void {
+  const pluginRoot = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "..",
+  );
+
   if (process.argv[2] === "--cli") {
-    void runAgyFastCli(process.argv.slice(3))
+    const cliArgs = process.argv.slice(3);
+    const ignorePin = cliArgs.includes("--ignore-version-pin");
+    const filteredArgs = ignorePin
+      ? cliArgs.filter((a) => a !== "--ignore-version-pin")
+      : cliArgs;
+    if (!ignorePin) {
+      const pin = evaluateVersionPin(pluginRoot, process.env);
+      if (!pin.active) {
+        process.stderr.write(
+          `agy-fast dormant: detected agy=${pin.detectedVersion ?? "unknown"} !== pinned=${pin.pinnedVersion ?? "unset"} (${pin.reason})\n`,
+        );
+        process.exitCode = 2;
+        return;
+      }
+    }
+    void runAgyFastCli(filteredArgs)
       .then((code) => {
         process.exitCode = code;
       })
@@ -45,9 +68,12 @@ function main(): void {
     return;
   }
 
+  const pin = evaluateVersionPin(pluginRoot, process.env);
   const server = createAgyFastServer({
+    pluginRoot,
     schemaCompat: cliParsed.schemaCompat,
     tools: cliParsed.tools,
+    dormant: !pin.active,
   });
   let flushing = false;
   const exitImmediately = () => {

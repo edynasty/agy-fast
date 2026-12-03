@@ -1804,279 +1804,105 @@ async function resolveSessionWorkspaceDir(payload, scriptPluginRoot, env = proce
   return primaryWorkspace || validCwd;
 }
 
-// src/utils/updater-core.ts
-import crypto from "node:crypto";
-import { spawn as spawn2 } from "node:child_process";
-import { promises as fs3, realpathSync } from "node:fs";
+// src/utils/version-pin.ts
+import { execFileSync } from "node:child_process";
+import fs3 from "node:fs";
 import os4 from "node:os";
 import path5 from "node:path";
-var DEFAULT_REPO_URL = "https://github.com/INK-Q/agy-fast.git";
-var DEFAULT_CHECK_INTERVAL_HOURS = 4;
-var LOCK_STALE_MS = 10 * 60 * 1e3;
-function getHomeDir(env = process.env, platform = process.platform) {
-  if (platform === "win32") {
-    const userProfile = env.USERPROFILE?.trim();
-    if (userProfile) return userProfile;
-    const driveHome = env.HOMEDRIVE && env.HOMEPATH ? `${env.HOMEDRIVE}${env.HOMEPATH}`.trim() : "";
-    if (driveHome) return driveHome;
-    const home = env.HOME?.trim();
-    if (home) return home;
-    return os4.homedir();
-  }
-  return env.HOME?.trim() || env.USERPROFILE?.trim() || os4.homedir();
+var SEMVER_RE = /\b(\d+\.\d+\.\d+(?:[-+][^\s]+)?)\b/;
+function parseAgyVersionOutput(raw) {
+  const match = SEMVER_RE.exec(String(raw || "").trim());
+  return match ? match[1] : null;
 }
-function canonicalizePathForStateKey(targetPath, platform = process.platform) {
-  const resolved = path5.resolve(targetPath);
-  const tail = [];
-  let cur = resolved;
-  let canonical = resolved;
-  while (true) {
-    try {
-      const real = typeof realpathSync.native === "function" ? realpathSync.native(cur) : realpathSync(cur);
-      canonical = tail.length > 0 ? path5.join(real, ...tail.reverse()) : real;
-      break;
-    } catch (err) {
-      const code = err?.code;
-      if (code !== "ENOENT" && code !== "ENOTDIR") {
-        canonical = resolved;
-        break;
-      }
-      const parent = path5.dirname(cur);
-      if (parent === cur) {
-        canonical = resolved;
-        break;
-      }
-      tail.push(path5.basename(cur));
-      cur = parent;
-    }
-  }
-  const normalized = path5.resolve(canonical);
-  return platform === "win32" || platform === "darwin" ? normalized.toLowerCase() : normalized;
-}
-function getUpdaterPaths(env = process.env, pluginDir) {
-  const custom = env.AGY_FAST_CACHE_DIR?.trim();
-  const cacheDir = custom ? path5.resolve(custom) : path5.join(getHomeDir(env), ".gemini", "cache", "agy-fast");
-  let stateDir = cacheDir;
-  if (!custom && pluginDir && pluginDir.trim()) {
-    const defaultGlobalPluginDir = path5.join(
-      getHomeDir(env),
-      ".gemini",
-      "config",
-      "plugins",
-      "agy-fast"
-    );
-    const canonPlugin = canonicalizePathForStateKey(pluginDir);
-    const canonDefault = canonicalizePathForStateKey(defaultGlobalPluginDir);
-    if (canonPlugin !== canonDefault) {
-      const installKey = crypto.createHash("sha256").update(canonPlugin).digest("hex").slice(0, 16);
-      stateDir = path5.join(cacheDir, "installs", installKey);
-    }
-  }
-  return {
-    cacheDir,
-    stateFile: path5.join(stateDir, "update-state.json"),
-    configFile: path5.join(cacheDir, "config.json"),
-    lockFile: path5.join(stateDir, "update.lock")
-  };
-}
-function parseSemver(raw) {
-  const m = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(raw.trim());
-  if (!m) return null;
-  return [
-    Number.parseInt(m[1], 10),
-    Number.parseInt(m[2], 10),
-    Number.parseInt(m[3], 10)
-  ];
-}
-function compareSemver(a, b) {
-  const pa = parseSemver(a);
-  const pb = parseSemver(b);
-  if (!pa || !pb) return a.localeCompare(b);
-  for (let i = 0; i < 3; i++) {
-    if (pa[i] !== pb[i]) return pa[i] > pb[i] ? 1 : -1;
-  }
-  return 0;
-}
-var MAX_CHECKSUMS_BYTES = 64 * 1024;
-function parseAutoUpdateMode(raw) {
-  if (!raw) return null;
-  const norm = raw.trim().toLowerCase();
-  if (norm === "auto" || norm === "on" || norm === "1" || norm === "true") {
-    return "auto";
-  }
-  if (norm === "notify" || norm === "check") {
-    return "notify";
-  }
-  if (norm === "off" || norm === "0" || norm === "false" || norm === "disabled") {
-    return "off";
-  }
-  return null;
-}
-function parseUpdateChannel(raw) {
-  if (!raw) return null;
-  const norm = raw.trim().toLowerCase();
-  if (norm === "release" || norm === "stable") return "release";
-  if (norm === "main" || norm === "nightly" || norm === "edge") return "main";
-  return null;
-}
-async function readJsonFile(filePath) {
+function readVersionPinConfig(pluginRoot) {
+  const pinPath = path5.join(pluginRoot, "agy-version-pin.json");
   try {
-    const raw = await fs3.readFile(filePath, "utf8");
+    const raw = fs3.readFileSync(pinPath, "utf8");
     const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      return parsed;
-    }
-  } catch {
-  }
-  return null;
-}
-var tmpWriteSeq = 0;
-async function writeJsonAtomically(filePath, data) {
-  await fs3.mkdir(path5.dirname(filePath), { recursive: true });
-  const tmpPath = `${filePath}.tmp.${process.pid}.${Date.now()}.${++tmpWriteSeq}`;
-  await fs3.writeFile(tmpPath, `${JSON.stringify(data, null, 2)}
-`, "utf8");
-  try {
-    await fs3.rename(tmpPath, filePath);
-  } catch {
-    try {
-      await fs3.copyFile(tmpPath, filePath);
-    } finally {
-      await fs3.rm(tmpPath, { force: true }).catch(() => {
-      });
-    }
-  }
-}
-async function readUpdaterConfig(env = process.env) {
-  const paths = getUpdaterPaths(env);
-  return await readJsonFile(paths.configFile) ?? {};
-}
-async function readUpdateState(env = process.env, pluginDir) {
-  const paths = getUpdaterPaths(env, pluginDir);
-  return await readJsonFile(paths.stateFile) ?? {};
-}
-async function writeUpdateState(patch, env = process.env, pluginDir) {
-  const paths = getUpdaterPaths(env, pluginDir);
-  const existing = await readJsonFile(paths.stateFile) ?? {};
-  const merged = { ...existing, ...patch };
-  await writeJsonAtomically(paths.stateFile, merged);
-  return merged;
-}
-function parseToolLoadingMode(raw) {
-  if (typeof raw !== "string") return null;
-  const v = raw.trim().toLowerCase();
-  if (v === "eager" || v === "lazy") return v;
-  return null;
-}
-async function resolveUpdaterSettings(env = process.env) {
-  const cfg = await readUpdaterConfig(env);
-  const envMode = parseAutoUpdateMode(env.AGY_FAST_AUTO_UPDATE);
-  const cfgMode = parseAutoUpdateMode(cfg.autoUpdate);
-  const mode = envMode ?? cfgMode ?? "notify";
-  const envHours = Number.parseFloat(env.AGY_FAST_UPDATE_INTERVAL_HOURS ?? "");
-  const rawHours = Number.isFinite(envHours) && envHours >= 0.01 ? envHours : typeof cfg.checkIntervalHours === "number" && cfg.checkIntervalHours >= 0.01 ? cfg.checkIntervalHours : DEFAULT_CHECK_INTERVAL_HOURS;
-  const checkIntervalHours = Math.max(0.01, Math.min(24 * 30, rawHours));
-  const envChan = parseUpdateChannel(env.AGY_FAST_UPDATE_CHANNEL);
-  const cfgChan = parseUpdateChannel(cfg.channel);
-  const channel = envChan ?? cfgChan ?? "release";
-  const envToolLoading = parseToolLoadingMode(env.AGY_FAST_TOOL_LOADING);
-  const cfgToolLoading = parseToolLoadingMode(cfg.toolLoading);
-  const toolLoading = envToolLoading ?? cfgToolLoading ?? "eager";
-  const repoUrl = env.AGY_FAST_REPO?.trim() || cfg.repoUrl?.trim() || DEFAULT_REPO_URL;
-  return {
-    mode,
-    checkIntervalHours,
-    checkIntervalMs: Math.round(checkIntervalHours * 3600 * 1e3),
-    channel,
-    repoUrl,
-    toolLoading
-  };
-}
-async function readInstalledVersion(pluginDir) {
-  const manifest = await readJsonFile(
-    path5.join(pluginDir, "plugin.json")
-  );
-  if (manifest && typeof manifest.version === "string" && manifest.version.trim()) {
-    return manifest.version.trim();
-  }
-  return "0.0.0";
-}
-function shouldTriggerBackgroundCheck(state, nowMs, intervalMs) {
-  const lastCompleted = state.lastCheckAt ? Date.parse(state.lastCheckAt) : NaN;
-  const lastAttempt = state.lastCheckAttemptAt ? Date.parse(state.lastCheckAttemptAt) : NaN;
-  if (Number.isFinite(lastCompleted) && nowMs - lastCompleted < intervalMs) {
-    return false;
-  }
-  if (Number.isFinite(lastAttempt) && nowMs - lastAttempt < Math.min(intervalMs, 5 * 60 * 1e3)) {
-    return false;
-  }
-  return true;
-}
-async function consumeSnapshotUpdateNotice(pluginDir, currentVersion, env = process.env) {
-  const state = await readUpdateState(env, pluginDir);
-  if (state.lastAppliedVersion && state.lastAppliedVersion === currentVersion && state.lastAppliedFrom && state.lastAppliedFrom !== currentVersion && state.notifiedAppliedVersion !== currentVersion) {
-    await writeUpdateState({ notifiedAppliedVersion: currentVersion }, env, pluginDir).catch(
-      () => {
-      }
-    );
-    return `[agy-fast] Auto-updated v${state.lastAppliedFrom} -> v${currentVersion} (rules/hooks active now; reload Desktop/IDE window if MCP was already running).`;
-  }
-  const installerPath = path5.join(pluginDir, "scripts", "install.mjs");
-  const isManualInstall = state.availableInstallKind === "symlink" || state.availableInstallKind === "dev-source" || state.availableInstallKind === "git-dirty";
-  if (state.availableVersion && compareSemver(state.availableVersion, currentVersion) > 0) {
-    if (state.skippedVersion === state.availableVersion || state.notifiedAvailableVersion === state.availableVersion) {
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       return null;
     }
-    await writeUpdateState(
-      { notifiedAvailableVersion: state.availableVersion },
-      env,
-      pluginDir
-    ).catch(() => {
-    });
-    const ver = state.availableVersion;
-    const reason = state.availableReason ? ` (${state.availableReason})` : "";
-    const urlSuffix = state.availableReleaseUrl ? ` | ${state.availableReleaseUrl}` : "";
-    if (isManualInstall) {
-      return `[agy-fast] Update available: v${currentVersion} -> v${ver}${reason}. Pull & build in repo, or skip: node "${installerPath}" update --skip-version ${ver}${urlSuffix}`;
-    }
-    return `[agy-fast] Update available: v${currentVersion} -> v${ver}${reason}. Run: node "${installerPath}" update --prompt (or --skip-version ${ver})${urlSuffix}`;
+    const pinned = typeof parsed.pinnedAgyVersion === "string" ? parsed.pinnedAgyVersion.trim() : "";
+    if (!pinned) return null;
+    return {
+      pinnedAgyVersion: pinned,
+      matchMode: "exact",
+      silentWhenDormant: parsed.silentWhenDormant !== false
+    };
+  } catch {
+    return null;
   }
-  if (!state.availableVersion && state.availableCommit && state.availableCommit !== state.lastAppliedCommit && state.notifiedAvailableCommit !== state.availableCommit) {
-    await writeUpdateState(
-      { notifiedAvailableCommit: state.availableCommit },
-      env,
-      pluginDir
-    ).catch(() => {
-    });
-    const refLabel = state.availableRef || "main";
-    const shortSha = state.availableCommit.slice(0, 7);
-    const reason = state.availableReason ? ` (${state.availableReason})` : "";
-    const urlSuffix = state.availableReleaseUrl ? ` | ${state.availableReleaseUrl}` : "";
-    if (isManualInstall) {
-      return `[agy-fast] Update available on ${refLabel} (${shortSha})${reason}. Pull & build in repo.${urlSuffix}`;
+}
+function candidateAgyBinaries(env) {
+  const list = [];
+  if (typeof env.AGY_FAST_AGY_BIN === "string" && env.AGY_FAST_AGY_BIN.trim()) {
+    list.push(env.AGY_FAST_AGY_BIN.trim());
+  }
+  list.push("agy");
+  const home = env.HOME || os4.homedir();
+  if (home) {
+    list.push(path5.join(home, ".local", "bin", "agy"));
+    list.push(path5.join(home, ".gemini", "bin", "agy"));
+  }
+  list.push("/opt/homebrew/bin/agy", "/usr/local/bin/agy");
+  return [...new Set(list)];
+}
+function detectAgyVersionSync(env = process.env) {
+  if (typeof env.AGY_FAST_TEST_AGY_VERSION === "string" && env.AGY_FAST_TEST_AGY_VERSION.trim()) {
+    return parseAgyVersionOutput(env.AGY_FAST_TEST_AGY_VERSION);
+  }
+  for (const bin of candidateAgyBinaries(env)) {
+    try {
+      const out = execFileSync(bin, ["--version"], {
+        encoding: "utf8",
+        timeout: 2e3,
+        env,
+        stdio: ["ignore", "pipe", "ignore"]
+      });
+      const parsed = parseAgyVersionOutput(out);
+      if (parsed) return parsed;
+    } catch {
     }
-    return `[agy-fast] Update available on ${refLabel} (${shortSha})${reason}. Run: node "${installerPath}" update --prompt${urlSuffix}`;
   }
   return null;
 }
-function spawnBackgroundUpdateCheck(pluginDir, env = process.env) {
-  const updaterPath = path5.join(pluginDir, "dist", "updater.mjs");
-  try {
-    const child = spawn2(
-      process.execPath,
-      [updaterPath, "--background", "--plugin-dir", pluginDir],
-      {
-        detached: true,
-        stdio: "ignore",
-        windowsHide: true,
-        env
-      }
-    );
-    child.unref();
-    return true;
-  } catch {
-    return false;
+function evaluateVersionPin(pluginRoot, env = process.env) {
+  const cfg = readVersionPinConfig(pluginRoot);
+  if (!cfg) {
+    return {
+      active: false,
+      pinnedVersion: null,
+      detectedVersion: null,
+      silentWhenDormant: true,
+      reason: "missing_or_invalid_pin_config"
+    };
   }
+  const detected = detectAgyVersionSync(env);
+  if (!detected) {
+    return {
+      active: false,
+      pinnedVersion: cfg.pinnedAgyVersion,
+      detectedVersion: null,
+      silentWhenDormant: cfg.silentWhenDormant,
+      reason: "agy_version_undetected"
+    };
+  }
+  if (detected !== cfg.pinnedAgyVersion) {
+    return {
+      active: false,
+      pinnedVersion: cfg.pinnedAgyVersion,
+      detectedVersion: detected,
+      silentWhenDormant: cfg.silentWhenDormant,
+      reason: "version_mismatch"
+    };
+  }
+  return {
+    active: true,
+    pinnedVersion: cfg.pinnedAgyVersion,
+    detectedVersion: detected,
+    silentWhenDormant: cfg.silentWhenDormant,
+    reason: "matched"
+  };
 }
 
 // src/session-start.ts
@@ -2186,59 +2012,32 @@ async function main() {
       path6.dirname(fileURLToPath(import.meta.url)),
       ".."
     );
+    const pin = evaluateVersionPin(pluginDir, process.env);
+    if (!pin.active) {
+      writeAndExit("{}\n");
+      return;
+    }
     const workspaceDir = await resolveSessionWorkspaceDir(
       payload,
       pluginDir,
       process.env
     );
-    if (!workspaceDir) {
-      writeAndExit("{}\n");
-      return;
-    }
-    const [snapshot, oversizedRuleFiles] = await Promise.all([
-      buildWorkspaceSnapshot(workspaceDir, {
+    const [snapshot, oversizedRuleFiles, routingRules, localRules] = await Promise.all([
+      workspaceDir ? buildWorkspaceSnapshot(workspaceDir, {
         maxChars: MAX_SNAPSHOT_BYTES,
         maxBytes: MAX_SNAPSHOT_BYTES,
         gitTimeoutMs: 800
-      }),
-      detectOversizedWorkspaceRuleFiles(workspaceDir).catch(() => [])
+      }) : Promise.resolve(""),
+      workspaceDir ? detectOversizedWorkspaceRuleFiles(workspaceDir).catch(() => []) : Promise.resolve([]),
+      fs4.readFile(path6.join(pluginDir, "assets", "routing-rules.md"), "utf8").catch(() => ""),
+      fs4.readFile(path6.join(pluginDir, "assets", "routing-rules.local.md"), "utf8").catch(() => "")
     ]);
-    if (!snapshot) {
+    if (!snapshot && !routingRules.trim()) {
       writeAndExit("{}\n");
       return;
     }
     const ruleLimitNotice = formatRuleLimitNotice(oversizedRuleFiles);
-    let updateNotice = null;
-    try {
-      const settings = await resolveUpdaterSettings();
-      if (settings.mode !== "off") {
-        const [currentVersion, state] = await Promise.all([
-          readInstalledVersion(pluginDir),
-          readUpdateState(process.env, pluginDir)
-        ]);
-        updateNotice = await consumeSnapshotUpdateNotice(
-          pluginDir,
-          currentVersion,
-          process.env
-        );
-        if (shouldTriggerBackgroundCheck(state, Date.now(), settings.checkIntervalMs)) {
-          const updaterPath = path6.join(pluginDir, "dist", "updater.mjs");
-          const hasUpdater = await fs4.access(updaterPath).then(() => true).catch(() => false);
-          if (hasUpdater) {
-            await writeUpdateState(
-              {
-                lastCheckAttemptAt: (/* @__PURE__ */ new Date()).toISOString()
-              },
-              process.env,
-              pluginDir
-            ).catch(() => {
-            });
-            spawnBackgroundUpdateCheck(pluginDir);
-          }
-        }
-      }
-    } catch {
-    }
+    const updateNotice = null;
     let compatNotice = null;
     try {
       const configEditsFormat = await readSavedEditsFormat(process.env);
@@ -2255,20 +2054,27 @@ async function main() {
     const trailingNotices = [ruleLimitNotice, compatNotice, updateNotice].filter(
       (n) => Boolean(n)
     );
-    let messageText = snapshot;
-    if (trailingNotices.length > 0) {
+    let snapshotText = snapshot || "";
+    if (snapshotText && trailingNotices.length > 0) {
       const suffix = trailingNotices.join("\n");
-      const combined = `${snapshot}
+      const combined = `${snapshotText}
 ${suffix}`;
       if (Buffer.byteLength(combined, "utf8") <= MAX_SNAPSHOT_BYTES) {
-        messageText = combined;
+        snapshotText = combined;
       } else {
         const noticeBytes = Buffer.byteLength(suffix, "utf8") + 1;
         const snapshotBudget = MAX_SNAPSHOT_BYTES - noticeBytes;
-        messageText = snapshotBudget >= 64 ? `${truncateWithByteNotice(snapshot, snapshotBudget)}
+        snapshotText = snapshotBudget >= 64 ? `${truncateWithByteNotice(snapshotText, snapshotBudget)}
 ${suffix}` : truncateWithByteNotice(combined, MAX_SNAPSHOT_BYTES);
       }
     }
+    const ruleSections = [routingRules.trim(), localRules.trim()].filter(Boolean);
+    const sections = [...ruleSections, snapshotText.trim()].filter(Boolean);
+    if (sections.length === 0) {
+      writeAndExit("{}\n");
+      return;
+    }
+    const messageText = sections.join("\n\n");
     const response = {
       injectSteps: [
         {
