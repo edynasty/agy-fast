@@ -6,6 +6,7 @@ import {
   parseMcpServerCliArgs,
   printMcpServerHelp,
 } from "./mcp-server-core.js";
+import { terminateActiveChildren } from "./utils/exec-utils.js";
 import { evaluateVersionPin } from "./utils/version-pin.js";
 
 export {
@@ -77,6 +78,7 @@ function main(): void {
   });
   let flushing = false;
   const exitImmediately = () => {
+    terminateActiveChildren();
     process.exit(0);
   };
   const flushAndExit = () => {
@@ -85,15 +87,18 @@ function main(): void {
     // Failsafe timer prevents broken Windows named pipes from stalling stdout.end()
     // and provoking forced CTRL_C/CTRL_BREAK termination (0xc000013a).
     const failsafe = setTimeout(() => {
+      terminateActiveChildren();
       process.exit(0);
     }, 150);
     failsafe.unref();
     try {
       // Wait for buffered stdout pipe writes (>64KB) to drain before exiting
       process.stdout.end(() => {
+        terminateActiveChildren();
         process.exit(0);
       });
     } catch {
+      terminateActiveChildren();
       process.exit(0);
     }
   };
