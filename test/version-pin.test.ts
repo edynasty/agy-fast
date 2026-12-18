@@ -292,3 +292,17 @@ test("read-only tools advertise MCP readOnlyHint/destructiveHint annotations wit
     }
   }
 });
+
+test("assets/routing-rules.md stays compact while preserving core guardrails", () => {
+  const rulesPath = path.resolve(process.cwd(), "assets", "routing-rules.md");
+  const content = fs.readFileSync(rulesPath, "utf8");
+  const bytes = Buffer.byteLength(content, "utf8");
+  assert.ok(
+    bytes <= 3500,
+    `assets/routing-rules.md is ${bytes}B, exceeding 3500B compact budget`,
+  );
+  assert.match(content, /agy-fast:rules-profile=compact/);
+  assert.match(content, /write_file/);
+  assert.match(content, /run-node20\.sh/);
+  assert.match(content, /assets\/routing-rules\.local\.md/);
+});
