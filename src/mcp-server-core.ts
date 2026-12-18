@@ -32,6 +32,11 @@ const DEFAULT_PLUGIN_ROOT = path.resolve(
   "..",
 );
 
+const READ_ONLY_TOOL_ANNOTATIONS = {
+  readOnlyHint: true,
+  destructiveHint: false,
+} as const;
+
 export const ALL_MCP_TOOLS = [
   "batch_search",
   "apply_edits",
@@ -392,7 +397,7 @@ export function createAgyFastServer(
     "standard";
   const minimalDescriptions: Record<AgyFastToolName, string> = {
     batch_search:
-      "Parallel search: text, regex, symbol, related, fuzzy, glob, read-only git; enclosing=true. Skips lockfiles/*.min.*/*.map. 8800B max.",
+      "Parallel text|regex|symbol|related|fuzzy|glob|ro-git; enclosing. Skips lockfiles/*.min.*/*.map. 8800B.",
     apply_edits:
       "Atomic multi-file edits (1 entry/file; hunks XOR create). Omit bounds on unique targets. bestEffort, dryRun, diff, verify (CI=1). 8800B max.",
     read_slices:
@@ -559,7 +564,8 @@ export function createAgyFastServer(
     applySchemaCompat({
       name: "batch_search",
       description:
-        "Parallel text|regex|symbol|related|fuzzy|glob(*/{a,b}, no |)|git(read-only). outputMode (not type): content|files_with_matches|count. Query path (alias cwd). Abs cwd if no roots/list. symbol=def-first, related=imports/tests, enclosing=fn/class. Skips lockfiles, *.min.*, *.map. Defaults: content, contextLines=0(<=20), maxResults=40, maxChars=8500 (8800B).",
+        "Parallel text|regex|symbol|related|fuzzy|glob(*/{a,b},no |)|git(ro). outputMode(not type). Query path(alias cwd); abs cwd if no roots/list. symbol=def-first, related=imports/tests, enclosing=fn/class. Skips lockfiles/*.min.*/*.map. contextLines<=20, maxResults=40, maxChars<=8800.",
+      annotations: { ...READ_ONLY_TOOL_ANNOTATIONS },
       inputSchema: {
         type: "object",
         properties: {
@@ -624,6 +630,7 @@ export function createAgyFastServer(
       name: "read_slices",
       description:
         "Batch outlines (TS/JS/HTML/Vue/Svelte/CSS/Py/GDScript/Go/Rust/Java/MD/JSON/YAML; prefer 5-8 medium/large, max 40), symbol bodies, + tiny <=120-line slices. For >150 known lines total, prefer parallel read_file(StartLine, EndLine) if available (agy: 46KB/call, no remote check). Absolute cwd if no roots/list (Desktop 2.0 Hub). symbols: 'path::sym1,Cls.m'; lineRanges: 'path:start-end,s2-e2'; slices: 1-based [start,end]. maxChars 8500; 8800B cap.",
+      annotations: { ...READ_ONLY_TOOL_ANNOTATIONS },
       inputSchema: {
         type: "object",
         properties: {
@@ -682,6 +689,7 @@ export function createAgyFastServer(
       name: "quick_outline",
       description:
         "Fast symbol/section outlines or signatures-only skeleton (mode='skeleton') for large files (TS/JS/HTML/Vue/Svelte/CSS/Py/GDScript/Go/Rust/Java/MD/JSON/YAML; prefer 5-8 medium/large, more for small/skeleton, max 40) before ranged read_file. Absolute cwd if no roots/list (Desktop 2.0 Hub). maxChars default 8500; 8800B UTF-8 max.",
+      annotations: { ...READ_ONLY_TOOL_ANNOTATIONS },
       inputSchema: {
         type: "object",
         properties: {

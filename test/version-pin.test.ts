@@ -204,3 +204,91 @@ test("evaluateVersionPin keeps repo unpinned config active regardless of agy ver
   assert.equal(res.active, true);
   assert.equal(res.reason, "unpinned");
 });
+
+test("read-only tools advertise MCP readOnlyHint/destructiveHint annotations within schema byte caps", async () => {
+  const queryTools = async (
+    schemaCompat: "standard" | "minimal",
+    clientName: string,
+  ) => {
+    const server = createAgyFastServer({ schemaCompat });
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const chunks: string[] = [];
+    output.on("data", (chunk: Buffer) => chunks.push(chunk.toString("utf8")));
+    const done = new Promise<void>((resolve) => {
+      server.listen(input, output, resolve);
+    });
+    input.write(
+      `${JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "initialize",
+        params: {
+          protocolVersion: "2025-11-25",
+          capabilities: {},
+          clientInfo: { name: clientName, version: "1.6.0" },
+        },
+      })}\n`,
+    );
+    input.write(
+      `${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} })}\n`,
+    );
+    input.end();
+    await done;
+    const responses = chunks
+      .join("")
+      .trim()
+      .split("\n")
+      .filter(Boolean)
+      .map(
+        (l) =>
+          JSON.parse(l) as {
+            id: number;
+            result?: {
+              tools?: Array<{
+                name: string;
+                description: string;
+                inputSchema: unknown;
+                annotations?: {
+                  readOnlyHint?: boolean;
+                  destructiveHint?: boolean;
+                };
+              }>;
+            };
+          },
+      );
+    return responses.find((r) => r.id === 2)?.result?.tools ?? [];
+  };
+
+  const readOnlyTools = new Set(["batch_search", "quick_outline", "read_slices"]);
+  const mutatingTools = new Set(["apply_edits", "run_checks"]);
+
+  for (const [mode, clientName, maxBytes] of [
+    ["standard", "claude-code", 1280],
+    ["minimal", "antigravity-cli", 950],
+  ] as const) {
+    const tools = await queryTools(mode, clientName);
+    assert.equal(tools.length, 5);
+    for (const tool of tools) {
+      if (readOnlyTools.has(tool.name)) {
+        assert.deepEqual(
+          tool.annotations,
+          { readOnlyHint: true, destructiveHint: false },
+          `${tool.name} (${mode}) must advertise readOnlyHint=true and destructiveHint=false`,
+        );
+      } else {
+        assert.ok(mutatingTools.has(tool.name));
+        assert.notEqual(
+          tool.annotations?.readOnlyHint,
+          true,
+          `${tool.name} (${mode}) must NOT advertise readOnlyHint=true`,
+        );
+      }
+      const bytes = Buffer.byteLength(JSON.stringify(tool), "utf8");
+      assert.ok(
+        bytes <= maxBytes,
+        `${tool.name} (${mode}/${clientName}) serialized tools/list entry is ${bytes}B, exceeding ${maxBytes}B cap`,
+      );
+    }
+  }
+});

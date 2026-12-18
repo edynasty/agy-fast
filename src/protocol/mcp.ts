@@ -1,10 +1,19 @@
 import type { Readable, Writable } from "node:stream";
 import { fileURLToPath } from "node:url";
 
+export interface McpToolAnnotations {
+  title?: string;
+  readOnlyHint?: boolean;
+  destructiveHint?: boolean;
+  idempotentHint?: boolean;
+  openWorldHint?: boolean;
+}
+
 export interface McpToolDefinition {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
+  annotations?: McpToolAnnotations;
   _meta?: Record<string, unknown>;
 }
 
