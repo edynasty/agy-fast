@@ -329,7 +329,8 @@ node dist/benchmark.mjs compare --before ./before/transcript.jsonl --after ./aft
 | **立即更新並自檢** *（先暫存冒煙驗證再替換）* | `node ~/.gemini/config/plugins/agy-fast/scripts/install.mjs update` |
 | **互動式更新 / 略過指定版本** *（`[y]es/[n]o/[s]kip`，傳 `none` 清除）* | `node ~/.gemini/config/plugins/agy-fast/scripts/install.mjs update --prompt` *（或 `update --skip-version <ver\|none>`）* |
 | **開啟 / 設定自動更新** *（`auto` \| `notify` [預設] \| `off`）* | `node ~/.gemini/config/plugins/agy-fast/scripts/install.mjs config --auto-update auto` *（或 `--auto-update notify --interval 24`）* |
-| **切換 MCP 載入模式 / 編輯參數格式** *（`--tool-loading eager\|lazy`、`--edits-format auto\|array\|string`，自動更新保留）* | `node ~/.gemini/config/plugins/agy-fast/scripts/install.mjs config --tool-loading lazy` *（或 `config --edits-format array`）* |
+| **切換載入模式 / 編輯格式 / 精簡規則** *（`--tool-loading eager\|lazy`、`--edits-format auto\|array\|string`、`--rules-profile default\|compact`，自動更新保留）* | `node ~/.gemini/config/plugins/agy-fast/scripts/install.mjs config --rules-profile compact` *（或 `--tool-loading lazy` / `--edits-format array`）* |
+| **自動向工作區 `GEMINI.md` 注入 Swarm CLI 規則** *（預設關閉，主工作階段 `SessionStart` 注入；Git 儲存庫經 `.git/info/exclude` 零污染，略過已追蹤 `GEMINI.md`，關閉/解除安裝自動清理）* | `node ~/.gemini/config/plugins/agy-fast/scripts/install.mjs config --swarm-rules on` *（建議搭配 `install --bin-shim` 將 `agy-fast-mcp` 加入 `PATH`）* |
 | **CLI 直調模式** *（供 Swarm Worker 及無 MCP 環境透過 `run_command` 呼叫）* | `node ~/.gemini/config/plugins/agy-fast/dist/mcp-server.mjs --cli <search\|outline\|slice\|edit\|check>` |
 | **獨立 MCP Stdio 服務** *（供標準 MCP 用戶端掛載；透傳 `--tools`、`--schema-compat=minimal`、`--cli`）* | `npx -y agy-fast mcp` *（或 `node ~/.gemini/config/plugins/agy-fast/scripts/install.mjs mcp`）* |
 | **產生 MCP 設定 / 通用規則** *（`--host mcp-only\|json\|generic\|antigravity`、`--tools`、`--rules`）* | `npx -y agy-fast mcp-config --rules` *（或 `node .../scripts/install.mjs mcp-config`）* |
@@ -357,6 +358,9 @@ node dist/benchmark.mjs compare --before ./before/transcript.jsonl --after ./aft
 | `AGY_FAST_TOOL_LOADING` | `eager` *（預設）* \| `lazy` | 覆蓋安裝/更新時寫入 `mcp_config.json` 的 MCP 工具載入模式（亦支援 `config --tool-loading`） |
 | `AGY_FAST_CACHE_DIR` | 目錄路徑 *（預設 `~/.gemini/cache/agy-fast`）* | 覆蓋本機快取目錄（存放 `config.json`、更新狀態、鎖檔與超限 `spills/` 溢寫檔案） |
 | `AGY_FAST_SPILL` | `1` *（預設）* \| `0` \| `off` | 開啟/關閉超限結果自動溢寫至 `<cache>/spills/`（針對截斷的 `run_checks` / `apply_edits(verify)` / `batch_search` 保存完整輸出；單檔上限 2 MiB、最多保留 20 份 FIFO 輪替） |
+| `AGY_FAST_RULES_PROFILE` | `default` *（預設）* \| `compact` | 覆蓋 `rules/AGENTS.md` 常駐規則預設（`compact` 約 2.5 KB，較預設 8.1 KB 省 ~68% token；亦支援 `config --rules-profile`） |
+| `AGY_FAST_SWARM_RULES` | `off` *（預設）* \| `on` | 開啟/關閉主工作階段 `SessionStart` 自動向工作區 `GEMINI.md` 注入 Swarm Worker CLI 規則（Git 儲存庫經 `.git/info/exclude` 零污染、略過已追蹤 `GEMINI.md`；亦支援 `config --swarm-rules on\|off`） |
+| `AGY_FAST_ALWAYS_LOAD` | 自動 *（Claude Code 為 `1`）* \| `0` \| `1` | 控制 `tools/list` 中的 `_meta["anthropic/alwaysLoad"]`（`0` 關閉，`1` 對任意用戶端強制啟用） |
 | `AGY_FAST_ALLOW_OUTSIDE_CWD` | `0` *（預設）* \| `1` | 預設禁止 `apply_edits` 向工作區 `cwd` 之外寫入檔案或指定 `verify.cwd`（含軟連結逃逸）；僅在確需跨工作區寫入時顯式設為 `1` |
 | `AGY_FAST_EDITS_FORMAT` | `auto` *（預設）* \| `array` \| `string` | 控制 `apply_edits.edits` 參數格式策略（`auto` 在支援 `"eager": true` 的 CLI ≥1.5.8、桌面版 2.0、IDE 與第三方用戶端統一走省 token 的強型別原生陣列，在舊版懶載入 CLI 1.5.0–1.5.7 自動切換為 JSON 陣列字串以防 `[]` 丟參；伺服器端一律相容兩種格式） |
 | `AGY_FAST_HOST` | 如 `cli@1.5.14`、`ide@2.7.0`、`desktop@2.34.0` | 手動覆蓋自動探測到的 Antigravity 宿主端型別與版本 |

@@ -12,10 +12,15 @@ import {
   detectOversizedWorkspaceRuleFiles,
   formatRuleLimitNotice,
 } from "./utils/snapshot.js";
-import { resolveSessionWorkspaceDir } from "./utils/session-workspace.js";
+import {
+  isSubagentSession,
+  resolveSessionWorkspaceDir,
+  type SessionIdentityPayload,
+} from "./utils/session-workspace.js";
+import { syncWorkspaceSwarmRules } from "./utils/swarm-rules.js";
 import { evaluateVersionPin } from "./utils/version-pin.js";
 
-interface SessionStartPayload {
+interface SessionStartPayload extends SessionIdentityPayload {
   cwd?: string;
   workspacePaths?: string[];
   workspace_paths?: string[];
@@ -188,9 +193,17 @@ async function main(): Promise<void> {
       return;
     }
 
+    if (!isSubagentSession(payload)) {
+      await syncWorkspaceSwarmRules({
+        workspaceDir,
+        pluginDir,
+        env: process.env,
+      }).catch(() => {});
+    }
+
     const ruleLimitNotice = formatRuleLimitNotice(oversizedRuleFiles);
 
-    // Upstream auto-updater is intentionally disabled in this version-pinned fork.
+    // Upstream auto-updater is intentionally disabled in this fork.
     const updateNotice: string | null = null;
 
     let compatNotice: string | null = null;

@@ -331,7 +331,8 @@ node dist/benchmark.mjs compare --before ./run-before/transcript.jsonl --after .
 | **今すぐ更新** *（ステージングし、入れ替え前に MCP スモークテストを実行）* | `node ~/.gemini/config/plugins/agy-fast/scripts/install.mjs update` |
 | **対話的な更新／バージョンのスキップ** *（`[y]es/[n]o/[s]kip`、または解除するには `none`）* | `node ~/.gemini/config/plugins/agy-fast/scripts/install.mjs update --prompt` *（または `update --skip-version <ver\|none>`）* |
 | **自動更新の有効化／設定** *（`auto` \| `notify` [デフォルト] \| `off`）* | `node ~/.gemini/config/plugins/agy-fast/scripts/install.mjs config --auto-update auto` *（または `--auto-update notify --interval 24`）* |
-| **MCP ツールの読み込み方法／編集形式の切り替え** *（`--tool-loading eager\|lazy`、`--edits-format auto\|array\|string`。更新後も保持される）* | `node ~/.gemini/config/plugins/agy-fast/scripts/install.mjs config --tool-loading lazy` *（または `config --edits-format array`）* |
+| **読み込み方法／編集形式／ルールプリセット切替** *（`--tool-loading eager\|lazy`、`--edits-format auto\|array\|string`、`--rules-profile default\|compact`。更新後も保持）* | `node ~/.gemini/config/plugins/agy-fast/scripts/install.mjs config --rules-profile compact` *（または `--tool-loading lazy` / `--edits-format array`）* |
+| **ワークスペース `GEMINI.md` への Swarm CLI ルール自動注入** *（デフォルト無効、`SessionStart` で注入。Git リポジトリは `.git/info/exclude` で汚さず、追跡済み `GEMINI.md` はスキップ、無効化／アンインストール時に自動清掃）* | `node ~/.gemini/config/plugins/agy-fast/scripts/install.mjs config --swarm-rules on` *（`install --bin-shim` と併用すると `PATH` 上の `agy-fast-mcp` が利用可能）* |
 | **直接 CLI モード** *（Swarm ワーカーや非 MCP スクリプト向け）* | `node ~/.gemini/config/plugins/agy-fast/dist/mcp-server.mjs --cli <search\|outline\|slice\|edit\|check>` |
 | **スタンドアロン MCP stdio サーバー** *（標準 MCP ホスト。`--tools`、`--schema-compat=minimal`、`--cli` を転送）* | `npx -y agy-fast mcp` *（または `node ~/.gemini/config/plugins/agy-fast/scripts/install.mjs mcp`）* |
 | **MCP 設定／汎用ルールの生成** *（`--host mcp-only\|json\|generic\|antigravity`、`--tools`、`--rules`）* | `npx -y agy-fast mcp-config --rules` *（または `node .../scripts/install.mjs mcp-config`）* |
@@ -359,6 +360,9 @@ node dist/benchmark.mjs compare --before ./run-before/transcript.jsonl --after .
 | `AGY_FAST_TOOL_LOADING` | `eager` *（デフォルト）* \| `lazy` | インストール／更新時に `mcp_config.json` に書き込まれる MCP ツールの読み込みモードを上書き（`config --tool-loading` でも可） |
 | `AGY_FAST_CACHE_DIR` | ディレクトリパス *（デフォルト：`~/.gemini/cache/agy-fast`）* | `config.json`、更新状態、ロックファイル、あふれた `spills/` のためのローカルキャッシュディレクトリを上書き |
 | `AGY_FAST_SPILL` | `1` *（デフォルト）* \| `0` \| `off` | 切り詰められた `run_checks` / `apply_edits(verify)` / `batch_search` 呼び出しの全出力を `<cache>/spills/` に保存する、依存関係ゼロのスピル・オン・オーバーフローを有効／無効化（上限は1ファイル 2 MiB、20ファイルの FIFO ローテーション） |
+| `AGY_FAST_RULES_PROFILE` | `default` *（デフォルト）* \| `compact` | 同梱 `rules/AGENTS.md` のプリセットを上書き（`compact` は約 2.5 KB でデフォルト約 8.1 KB 比 ~68% 削減。`config --rules-profile` でも可） |
+| `AGY_FAST_SWARM_RULES` | `off` *（デフォルト）* \| `on` | `SessionStart` 時にワークスペースの `GEMINI.md` へ Swarm ワーカー用 CLI ルールを自動注入（`.git/info/exclude` で Git を汚さず追跡済み `GEMINI.md` はスキップ。`config --swarm-rules on\|off` でも可） |
+| `AGY_FAST_ALWAYS_LOAD` | 自動 *（Claude Code は `1`）* \| `0` \| `1` | `tools/list` の `_meta["anthropic/alwaysLoad"]` を制御（`0` で無効化、`1` で任意のクライアントに強制） |
 | `AGY_FAST_ALLOW_OUTSIDE_CWD` | `0` *（デフォルト）* \| `1` | デフォルトでは `apply_edits` はワークスペースの `cwd` の外へのファイル書き込みと `verify.cwd` をブロックします（シンボリックリンクによる脱出を含む）。ワークスペース横断の書き込みが意図的な場合のみ `1` に設定してください |
 | `AGY_FAST_EDITS_FORMAT` | `auto` *（デフォルト）* \| `array` \| `string` | `apply_edits.edits` のスキーマを制御（`auto` は eager 対応の CLI ≥1.5.8、Desktop 2.0、IDE、サードパーティホストではトークン節約のネイティブ配列を使い、eager 以前の CLI 1.5.0–1.5.7 では JSON 配列文字列に切り替えます。サーバーは常に両方を受け付けます） |
 | `AGY_FAST_HOST` | 例：`cli@1.5.14`、`ide@2.7.0`、`desktop@2.34.0` | 自動検出された Antigravity のホストサーフェスとバージョンを上書き |
