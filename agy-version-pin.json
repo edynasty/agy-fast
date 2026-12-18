@@ -1,5 +1,5 @@
 {
-  "pinnedAgyVersion": "1.5.27",
-  "matchMode": "exact",
+  "pinnedAgyVersion": "*",
+  "matchMode": "none",
   "silentWhenDormant": true
 }

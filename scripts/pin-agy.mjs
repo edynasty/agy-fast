@@ -32,31 +32,60 @@ const arg = process.argv[3];
 if (cmd === "status") {
   const cfg = JSON.parse(fs.readFileSync(pinPath, "utf8"));
   const detected = detectAgy();
-  const active = Boolean(detected && detected === cfg.pinnedAgyVersion);
+  const matchMode =
+    cfg.matchMode === "none"
+      ? "none"
+      : cfg.matchMode === undefined || cfg.matchMode === "exact"
+        ? "exact"
+        : "invalid";
+  const active =
+    matchMode === "none"
+      ? true
+      : matchMode === "exact"
+        ? Boolean(detected && detected === cfg.pinnedAgyVersion)
+        : false;
+  const status =
+    matchMode === "none"
+      ? "ACTIVE (unpinned)"
+      : active
+        ? "ACTIVE"
+        : "DORMANT";
   console.log(
     JSON.stringify(
       {
+        matchMode,
         pinnedAgyVersion: cfg.pinnedAgyVersion,
         detectedAgyVersion: detected,
-        status: active ? "ACTIVE" : "DORMANT",
+        status,
       },
       null,
       2,
     ),
   );
 } else if (cmd === "set" && arg) {
-  const next = arg === "current" ? detectAgy() : arg.trim();
-  if (!next || !/^\d+\.\d+\.\d+(?:[-+][^\s]+)?$/.test(next)) {
-    console.error(`Invalid version: ${String(next)}`);
-    process.exit(1);
-  }
+  const trimmedArg = arg.trim();
   const cfg = fs.existsSync(pinPath)
     ? JSON.parse(fs.readFileSync(pinPath, "utf8"))
     : { matchMode: "exact", silentWhenDormant: true };
-  cfg.pinnedAgyVersion = next;
-  fs.writeFileSync(pinPath, `${JSON.stringify(cfg, null, 2)}\n`, "utf8");
-  console.log(`Updated agy-version-pin.json -> pinnedAgyVersion=${next}`);
+  if (["none", "off", "*"].includes(trimmedArg.toLowerCase())) {
+    cfg.pinnedAgyVersion = "*";
+    cfg.matchMode = "none";
+    cfg.silentWhenDormant = cfg.silentWhenDormant !== false;
+    fs.writeFileSync(pinPath, `${JSON.stringify(cfg, null, 2)}\n`, "utf8");
+    console.log("Updated agy-version-pin.json -> unpinned (matchMode=none)");
+  } else {
+    const next = trimmedArg === "current" ? detectAgy() : trimmedArg;
+    if (!next || !/^\d+\.\d+\.\d+(?:[-+][^\s]+)?$/.test(next)) {
+      console.error(`Invalid version: ${String(next)}`);
+      process.exit(1);
+    }
+    cfg.pinnedAgyVersion = next;
+    cfg.matchMode = "exact";
+    cfg.silentWhenDormant = cfg.silentWhenDormant !== false;
+    fs.writeFileSync(pinPath, `${JSON.stringify(cfg, null, 2)}\n`, "utf8");
+    console.log(`Updated agy-version-pin.json -> pinnedAgyVersion=${next} (matchMode=exact)`);
+  }
 } else {
-  console.log("Usage:\n  node scripts/pin-agy.mjs status\n  node scripts/pin-agy.mjs set <version|current>");
+  console.log("Usage:\n  node scripts/pin-agy.mjs status\n  node scripts/pin-agy.mjs set <version|current|none>");
   process.exit(1);
 }

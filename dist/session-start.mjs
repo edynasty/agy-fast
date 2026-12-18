@@ -2212,7 +2212,18 @@ function readVersionPinConfig(pluginRoot) {
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       return null;
     }
+    const rawMode = parsed.matchMode;
     const pinned = typeof parsed.pinnedAgyVersion === "string" ? parsed.pinnedAgyVersion.trim() : "";
+    if (rawMode === "none") {
+      return {
+        pinnedAgyVersion: pinned || "*",
+        matchMode: "none",
+        silentWhenDormant: parsed.silentWhenDormant !== false
+      };
+    }
+    if (rawMode !== void 0 && rawMode !== "exact") {
+      return null;
+    }
     if (!pinned) return null;
     return {
       pinnedAgyVersion: pinned,
@@ -2265,6 +2276,15 @@ function evaluateVersionPin(pluginRoot, env = process.env) {
       detectedVersion: null,
       silentWhenDormant: true,
       reason: "missing_or_invalid_pin_config"
+    };
+  }
+  if (cfg.matchMode === "none") {
+    return {
+      active: true,
+      pinnedVersion: cfg.pinnedAgyVersion,
+      detectedVersion: null,
+      silentWhenDormant: cfg.silentWhenDormant,
+      reason: "unpinned"
     };
   }
   const detected = detectAgyVersionSync(env);

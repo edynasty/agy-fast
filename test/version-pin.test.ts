@@ -159,3 +159,48 @@ test("minimal schema compat keeps all 5 eager tools <= 950B for ACP 20k-token bu
     );
   }
 });
+
+test("evaluateVersionPin in unpinned (matchMode: none) activates without spawning agy", () => {
+  const dir = withTempPinDir(
+    JSON.stringify({
+      pinnedAgyVersion: "*",
+      matchMode: "none",
+      silentWhenDormant: true,
+    }),
+  );
+  try {
+    const res = evaluateVersionPin(dir, {
+      PATH: "",
+      AGY_FAST_AGY_BIN: "/nonexistent/agy",
+    });
+    assert.equal(res.active, true);
+    assert.equal(res.reason, "unpinned");
+    assert.equal(res.pinnedVersion, "*");
+    assert.equal(res.detectedVersion, null);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("evaluateVersionPin fails closed on unknown matchMode", () => {
+  const dir = withTempPinDir(
+    JSON.stringify({
+      pinnedAgyVersion: "1.5.30",
+      matchMode: "prefix",
+      silentWhenDormant: true,
+    }),
+  );
+  try {
+    const res = evaluateVersionPin(dir, { AGY_FAST_TEST_AGY_VERSION: "1.5.30" });
+    assert.equal(res.active, false);
+    assert.equal(res.reason, "missing_or_invalid_pin_config");
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("evaluateVersionPin keeps repo unpinned config active regardless of agy version", () => {
+  const res = evaluateVersionPin(process.cwd(), { AGY_FAST_TEST_AGY_VERSION: "9.9.9" });
+  assert.equal(res.active, true);
+  assert.equal(res.reason, "unpinned");
+});
