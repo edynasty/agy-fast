@@ -302,7 +302,74 @@ test("assets/routing-rules.md stays compact while preserving core guardrails", (
     `assets/routing-rules.md is ${bytes}B, exceeding 3500B compact budget`,
   );
   assert.match(content, /agy-fast:rules-profile=compact/);
+  assert.match(content, /edit_file\(Edits\)/);
+  assert.doesNotMatch(content, /`read_slices`/);
   assert.match(content, /write_file/);
   assert.match(content, /run-node20\.sh/);
   assert.match(content, /assets\/routing-rules\.local\.md/);
+});
+
+test("mcp_config.json soft-prunes read_slices while keeping 4 core eager tools under schema budget", async () => {
+  const cfgPath = path.resolve(process.cwd(), "mcp_config.json");
+  const cfg = JSON.parse(fs.readFileSync(cfgPath, "utf8")) as {
+    mcpServers: {
+      fast: {
+        args: string[];
+        tools: Record<string, { eager?: boolean }>;
+      };
+    };
+  };
+  const fast = cfg.mcpServers.fast;
+  const expectedTools = ["batch_search", "apply_edits", "quick_outline", "run_checks"];
+  assert.ok(
+    fast.args.includes(`--tools=${expectedTools.join(",")}`),
+    `Expected --tools=${expectedTools.join(",")} in mcp_config.json args`,
+  );
+  assert.deepEqual(Object.keys(fast.tools).sort(), [...expectedTools].sort());
+  assert.equal(fast.tools.read_slices, undefined);
+
+  const server = createAgyFastServer({
+    schemaCompat: "minimal",
+    tools: expectedTools as Array<"batch_search" | "apply_edits" | "quick_outline" | "run_checks">,
+  });
+  const input = new PassThrough();
+  const output = new PassThrough();
+  const chunks: string[] = [];
+  output.on("data", (chunk: Buffer) => chunks.push(chunk.toString("utf8")));
+  const done = new Promise<void>((resolve) => {
+    server.listen(input, output, resolve);
+  });
+  input.write(
+    `${JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: {
+        protocolVersion: "2025-11-25",
+        capabilities: {},
+        clientInfo: { name: "antigravity-cli", version: "1.6.3" },
+      },
+    })}\n`,
+  );
+  input.write(
+    `${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} })}\n`,
+  );
+  input.end();
+  await done;
+  const responses = chunks
+    .join("")
+    .trim()
+    .split("\n")
+    .filter(Boolean)
+    .map((l) => JSON.parse(l) as { id: number; result?: { tools?: Array<{ name: string; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean } }> } });
+  const tools = responses.find((r) => r.id === 2)?.result?.tools ?? [];
+  assert.deepEqual(tools.map((t) => t.name), expectedTools);
+  const totalBytes = Buffer.byteLength(JSON.stringify(tools), "utf8");
+  assert.ok(totalBytes <= 4500, `4-tool minimal schema is ${totalBytes}B, exceeding 4500B budget`);
+  for (const name of ["batch_search", "quick_outline"]) {
+    assert.deepEqual(
+      tools.find((t) => t.name === name)?.annotations,
+      { readOnlyHint: true, destructiveHint: false },
+    );
+  }
 });

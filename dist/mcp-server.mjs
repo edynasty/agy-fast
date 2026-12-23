@@ -25263,9 +25263,9 @@ function createAgyFastServer(options = {}) {
   const schemaCompat = options.schemaCompat ?? parseSchemaCompatMode(env.AGY_FAST_SCHEMA_COMPAT) ?? "standard";
   const minimalDescriptions = {
     batch_search: "Parallel text|regex|symbol|related|fuzzy|glob|ro-git; enclosing. Skips lockfiles/*.min.*/*.map. 8800B.",
-    apply_edits: "Atomic multi-file edits (1 entry/file; hunks XOR create). Omit bounds on unique targets. bestEffort, dryRun, diff, verify (CI=1). 8800B max.",
+    apply_edits: "Atomic >=2-file edits or edit+verify (1-file w/o verify: edit_file). Omit bounds on unique targets; bestEffort/dryRun/diff. 8800B.",
     read_slices: "Batch outlines (5-8, <=40), symbol bodies (symbols), + <=120-line slices. Prefer parallel read_file for >150 lines. 8800B max.",
-    quick_outline: "Fast symbol/section outlines or mode='skeleton' signatures (5-8, <=40) before ranged read_file. 8800B max.",
+    quick_outline: "Fast line-numbered symbol/section outlines or mode='skeleton' (5-8, <=40) before ranged read_file. 8800B max.",
     run_checks: `Batch >=2 shell cmds (1 cmd: run_command). CI=1 default; compact default; failFast; ${MCP_CALL_BUDGET_SEC}s budget, 8800B max.`
   };
   const applySchemaCompat = (def) => schemaCompat === "minimal" ? {

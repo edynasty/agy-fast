@@ -5,16 +5,14 @@
       "args": [
         "${PLUGIN_ROOT}/scripts/run-node20.sh",
         "${PLUGIN_ROOT}/dist/mcp-server.mjs",
-        "--schema-compat=minimal"
+        "--schema-compat=minimal",
+        "--tools=batch_search,apply_edits,quick_outline,run_checks"
       ],
       "tools": {
         "batch_search": {
           "eager": true
         },
         "apply_edits": {
-          "eager": true
-        },
-        "read_slices": {
           "eager": true
         },
         "quick_outline": {
